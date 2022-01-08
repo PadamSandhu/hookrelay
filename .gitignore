@@ -1,0 +1,9 @@
+node_modules/
+package-lock.json
+.next/
+dist/
+dist-test/
+coverage/
+*.db
+*.sqlite
+.env
