@@ -108,3 +108,64 @@ export interface HeaderDiffItem {
   leftValue: string | null;
   rightValue: string | null;
 }
+
+export interface DeliveryDiffResult {
+  deliveryId: string;
+  baseAttemptId: string;
+  compareAttemptId: string;
+  baseAttemptNumber: number;
+  compareAttemptNumber: number;
+  payloadLines: DiffLine[];
+  headerChanges: HeaderDiffItem[];
+  hasChanges: boolean;
+}
+
+export interface SignatureVerifyInput {
+  payload: string;
+  header: string;
+  secrets: string[];
+  nowSec?: number;
+  toleranceSec?: number;
+  maxFutureSkewSec?: number;
+}
+
+export interface SignatureVerifyResult {
+  valid: boolean;
+  timestampSec: number | null;
+  matchedSecretIndex: number | null;
+  ageSec: number | null;
+  reason: string | null;
+  signaturesChecked: number;
+}
+
+export interface MetricsOverview {
+  totalEvents: number;
+  totalDeliveries: number;
+  deliveredCount: number;
+  pendingCount: number;
+  dlqCount: number;
+  successRate: number;
+  p95LatencyMs: number;
+  avgLatencyMs: number;
+  endpointsTotal: number;
+  circuitsOpen: number;
+  circuitsHalfOpen: number;
+  recentThroughputPerMin: number;
+}
+
+export interface CreateEndpointInput {
+  name: string;
+  url: string;
+  topicPatterns: string[];
+  secret?: string;
+  rateLimitPerSec?: number;
+  timeoutMs?: number;
+  maxAttempts?: number;
+}
+
+export interface PublishEventInput {
+  topic: string;
+  payload: Record<string, unknown>;
+  idempotencyKey?: string;
+  headers?: Record<string, string>;
+}
