@@ -17,7 +17,7 @@ export function createSeededRng(seed: number): () => number {
 }
 
 export function calculateBackoffDelayMs(attemptNumber: number, options: BackoffOptions = {}): number {
-  const baseMs = Math.max(1, options.baseMs ?? 1000);
+  const baseMs = options.baseMs ?? 1000;
   const maxMs = Math.max(baseMs, options.maxMs ?? 600000);
   const factor = Math.max(1, options.factor ?? 2);
   const jitterRatio = Math.min(1, Math.max(0, options.jitterRatio ?? 0.25));
@@ -26,4 +26,15 @@ export function calculateBackoffDelayMs(attemptNumber: number, options: BackoffO
   const rng = options.seed !== undefined ? createSeededRng(options.seed + attemptNumber * 7919) : Math.random;
   const delta = (rng() * 2 - 1) * (raw * jitterRatio);
   return Math.max(1, Math.min(maxMs, Math.round(raw + delta)));
+}
+
+export function parseRetryAfterMs(headerValue: string | undefined, nowMs = Date.now()): number | null {
+  if (!headerValue) return null;
+  const trimmed = headerValue.trim();
+  if (/^\d+$/.test(trimmed)) {
+    const seconds = Number.parseInt(trimmed, 10);
+    return Number.isFinite(seconds) ? Math.max(0, seconds * 1000) : null;
+  }
+  const parsedDate = Date.parse(trimmed);
+  return Number.isFinite(parsedDate) ? Math.max(0, parsedDate - nowMs) : null;
 }
