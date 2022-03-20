@@ -17,15 +17,21 @@ export const DEFAULT_FAILURE_THRESHOLD = 5;
 export const DEFAULT_SUCCESS_THRESHOLD = 2;
 export const DEFAULT_COOLDOWN_MS = 30000;
 
+export function isRetryableHttpOutcome(statusCode: number | null): boolean {
+  return statusCode === null || statusCode === 408 || statusCode === 429 || statusCode >= 500;
+}
+
+export function isCircuitBreakerFailure(statusCode: number | null): boolean {
+  return statusCode === null || statusCode === 429 || statusCode >= 500;
+}
+
 export function evaluateCircuitAccess(
   snapshot: CircuitSnapshot,
   nowMs = Date.now(),
   config: CircuitConfig = {}
 ): { allowed: boolean; next: CircuitSnapshot } {
   const cooldownMs = config.cooldownMs ?? DEFAULT_COOLDOWN_MS;
-  if (snapshot.circuitState === 'closed' || snapshot.circuitState === 'half_open') {
-    return { allowed: true, next: snapshot };
-  }
+  if (snapshot.circuitState === 'closed' || snapshot.circuitState === 'half_open') return { allowed: true, next: snapshot };
   const openedAt = snapshot.circuitOpenedAt ?? nowMs;
   if (nowMs - openedAt >= cooldownMs) {
     return {
@@ -44,6 +50,7 @@ export function recordCircuitOutcome(
 ): CircuitSnapshot {
   const failureThreshold = config.failureThreshold ?? DEFAULT_FAILURE_THRESHOLD;
   const successThreshold = config.successThreshold ?? DEFAULT_SUCCESS_THRESHOLD;
+
   if (succeeded) {
     if (snapshot.circuitState === 'half_open') {
       const nextSuccesses = snapshot.consecutiveSuccesses + 1;
@@ -53,6 +60,7 @@ export function recordCircuitOutcome(
     }
     return { circuitState: 'closed', consecutiveFailures: 0, consecutiveSuccesses: snapshot.consecutiveSuccesses + 1, circuitOpenedAt: null };
   }
+
   if (snapshot.circuitState === 'half_open') {
     return { circuitState: 'open', consecutiveFailures: failureThreshold, consecutiveSuccesses: 0, circuitOpenedAt: nowMs };
   }
