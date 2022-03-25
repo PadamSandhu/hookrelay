@@ -12,8 +12,6 @@ function sortKeysDeep(value: unknown): unknown {
 }
 
 export function formatCanonicalLines(rawBody: string): string[] {
-  const trimmed = rawBody.trim();
-  if (!trimmed) return [''];
   try {
     return JSON.stringify(sortKeysDeep(JSON.parse(trimmed)), null, 2).split('\n');
   } catch {
@@ -50,4 +48,48 @@ export function diffLineArrays(left: string[], right: string[]): DiffLine[] {
   while (i < m) { lines.push({ kind: 'removed', text: left[i], leftLine: i + 1, rightLine: null }); i += 1; }
   while (j < n) { lines.push({ kind: 'added', text: right[j], leftLine: null, rightLine: j + 1 }); j += 1; }
   return lines;
+}
+
+export function diffHeaders(
+  leftHeaders: Record<string, string>,
+  rightHeaders: Record<string, string>
+): HeaderDiffItem[] {
+  const leftMap = new Map<string, string>();
+  const rightMap = new Map<string, string>();
+  for (const [k, v] of Object.entries(leftHeaders)) leftMap.set(k.toLowerCase(), v);
+  for (const [k, v] of Object.entries(rightHeaders)) rightMap.set(k.toLowerCase(), v);
+
+  return Array.from(new Set([...leftMap.keys(), ...rightMap.keys()]))
+    .sort()
+    .map((key) => {
+      const leftValue = leftMap.has(key) ? leftMap.get(key)! : null;
+      const rightValue = rightMap.has(key) ? rightMap.get(key)! : null;
+      const kind =
+        leftValue === null ? 'added' : rightValue === null ? 'removed' : leftValue !== rightValue ? 'changed' : 'same';
+      return { key, kind, leftValue, rightValue };
+    });
+}
+
+export function computeAttemptDiff(
+  deliveryId: string,
+  baseAttempt: DeliveryAttempt,
+  compareAttempt: DeliveryAttempt
+): DeliveryDiffResult {
+  const payloadLines = diffLineArrays(
+    formatCanonicalLines(baseAttempt.requestBody),
+    formatCanonicalLines(compareAttempt.requestBody)
+  );
+  const headerChanges = diffHeaders(baseAttempt.requestHeaders, compareAttempt.requestHeaders);
+  return {
+    deliveryId,
+    baseAttemptId: baseAttempt.id,
+    compareAttemptId: compareAttempt.id,
+    baseAttemptNumber: baseAttempt.attemptNumber,
+    compareAttemptNumber: compareAttempt.attemptNumber,
+    payloadLines,
+    headerChanges,
+    hasChanges:
+      payloadLines.some((l) => l.kind !== 'same') ||
+      headerChanges.some((h) => h.kind !== 'same')
+  };
 }
