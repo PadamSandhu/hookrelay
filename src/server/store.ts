@@ -1,0 +1,266 @@
+import fs from 'fs';
+import path from 'path';
+import { nanoid } from 'nanoid';
+import initSqlJs, { SqlDatabase, SqlValue } from 'sql.js';
+import { CircuitSnapshot } from '../core/circuit-breaker';
+import { generateSecret, maskSecret } from '../core/signing';
+import { matchesAnyTopicPattern } from '../core/topic-matcher';
+import {
+  CreateEndpointInput,
+  DeliveryAttempt,
+  DeliveryDetail,
+  DeliveryJob,
+  DeliveryStatus,
+  DlqEntry,
+  Endpoint,
+  EndpointSecret,
+  MetricsOverview,
+  PublicEndpoint,
+  PublishEventInput,
+  WebhookEvent
+} from '../shared/types';
+
+export interface StoreOptions {
+  dbPath?: string;
+}
+
+const SCHEMA_SQL = `
+CREATE TABLE IF NOT EXISTS endpoints (
+  id TEXT PRIMARY KEY, name TEXT NOT NULL, url TEXT NOT NULL, topic_patterns TEXT NOT NULL,
+  secrets TEXT NOT NULL, rate_limit_per_sec INTEGER NOT NULL, timeout_ms INTEGER NOT NULL,
+  max_attempts INTEGER NOT NULL, enabled INTEGER NOT NULL DEFAULT 1,
+  circuit_state TEXT NOT NULL DEFAULT 'closed', consecutive_failures INTEGER NOT NULL DEFAULT 0,
+  consecutive_successes INTEGER NOT NULL DEFAULT 0, circuit_opened_at INTEGER,
+  created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS events (
+  id TEXT PRIMARY KEY, topic TEXT NOT NULL, idempotency_key TEXT UNIQUE,
+  payload TEXT NOT NULL, headers TEXT NOT NULL, created_at INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS deliveries (
+  id TEXT PRIMARY KEY, event_id TEXT NOT NULL, endpoint_id TEXT NOT NULL, topic TEXT NOT NULL,
+  status TEXT NOT NULL, attempt_count INTEGER NOT NULL DEFAULT 0, max_attempts INTEGER NOT NULL,
+  next_attempt_at INTEGER NOT NULL, last_status_code INTEGER, last_duration_ms INTEGER,
+  last_error TEXT, created_at INTEGER NOT NULL, updated_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_deliveries_due ON deliveries(status, next_attempt_at);
+CREATE INDEX IF NOT EXISTS idx_deliveries_endpoint ON deliveries(endpoint_id, created_at DESC);
+CREATE TABLE IF NOT EXISTS attempts (
+  id TEXT PRIMARY KEY, delivery_id TEXT NOT NULL, attempt_number INTEGER NOT NULL,
+  is_replay INTEGER NOT NULL DEFAULT 0, request_headers TEXT NOT NULL, request_body TEXT NOT NULL,
+  response_status INTEGER, response_headers TEXT NOT NULL, response_snippet TEXT,
+  error_reason TEXT, duration_ms INTEGER NOT NULL, attempted_at INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_attempts_delivery ON attempts(delivery_id, attempt_number ASC);
+CREATE TABLE IF NOT EXISTS dlq_entries (
+  id TEXT PRIMARY KEY, delivery_id TEXT NOT NULL UNIQUE, event_id TEXT NOT NULL,
+  endpoint_id TEXT NOT NULL, topic TEXT NOT NULL, attempt_count INTEGER NOT NULL,
+  last_status_code INTEGER, last_error TEXT, replayed_at INTEGER, failed_at INTEGER NOT NULL
+);
+`;
+
+export function toPublicEndpoint(endpoint: Endpoint, nowMs = Date.now()): PublicEndpoint {
+  const sorted = [...endpoint.secrets].sort((a, b) => b.createdAt - a.createdAt);
+  const active = sorted[0];
+  const previous = sorted.find(
+    (s, idx) => idx > 0 && (s.expiresAt === null || s.expiresAt > nowMs)
+  );
+  const { secrets: _secrets, ...rest } = endpoint;
+  return {
+    ...rest,
+    activeSecretPreview: active ? maskSecret(active.value) : '***',
+    rotatedSecretActive: Boolean(previous),
+    secretGraceUntil: previous ? previous.expiresAt : null
+  };
+}
+
+export class HookRelayStore {
+  private db: SqlDatabase;
+  private dbPath: string | null;
+
+  constructor(db: SqlDatabase, dbPath: string | null) {
+    this.db = db;
+    this.dbPath = dbPath;
+    this.db.run(SCHEMA_SQL);
+  }
+
+  persist(): void {
+    if (!this.dbPath) return;
+    const dir = path.dirname(this.dbPath);
+    if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
+    const tmpPath = `${this.dbPath}.tmp`;
+    fs.writeFileSync(tmpPath, Buffer.from(this.db.export()));
+    fs.renameSync(tmpPath, this.dbPath);
+  }
+
+  close(): void {
+    this.persist();
+    this.db.close();
+  }
+
+  private queryAll(sql: string, params: SqlValue[] = []): Record<string, SqlValue>[] {
+    const stmt = this.db.prepare(sql);
+    try {
+      stmt.bind(params);
+      const rows: Record<string, SqlValue>[] = [];
+      while (stmt.step()) rows.push(stmt.getAsObject());
+      return rows;
+    } finally {
+      stmt.free();
+    }
+  }
+
+  private queryOne(sql: string, params: SqlValue[] = []): Record<string, SqlValue> | null {
+    const rows = this.queryAll(sql, params);
+    return rows.length > 0 ? rows[0] : null;
+  }
+
+  private mapEndpoint(row: Record<string, SqlValue>): Endpoint {
+    return {
+      id: String(row.id),
+      name: String(row.name),
+      url: String(row.url),
+      topicPatterns: JSON.parse(String(row.topic_patterns)) as string[],
+      secrets: JSON.parse(String(row.secrets)) as EndpointSecret[],
+      rateLimitPerSec: Number(row.rate_limit_per_sec),
+      timeoutMs: Number(row.timeout_ms),
+      maxAttempts: Number(row.max_attempts),
+      enabled: Number(row.enabled) === 1,
+      circuitState: String(row.circuit_state) as Endpoint['circuitState'],
+      consecutiveFailures: Number(row.consecutive_failures),
+      consecutiveSuccesses: Number(row.consecutive_successes),
+      circuitOpenedAt: row.circuit_opened_at !== null ? Number(row.circuit_opened_at) : null,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at)
+    };
+  }
+
+  private mapEvent(row: Record<string, SqlValue>): WebhookEvent {
+    return {
+      id: String(row.id),
+      topic: String(row.topic),
+      idempotencyKey: row.idempotency_key !== null ? String(row.idempotency_key) : null,
+      payload: JSON.parse(String(row.payload)) as Record<string, unknown>,
+      headers: JSON.parse(String(row.headers)) as Record<string, string>,
+      createdAt: Number(row.created_at)
+    };
+  }
+
+  private mapDelivery(row: Record<string, SqlValue>): DeliveryJob {
+    return {
+      id: String(row.id),
+      eventId: String(row.event_id),
+      endpointId: String(row.endpoint_id),
+      topic: String(row.topic),
+      status: String(row.status) as DeliveryStatus,
+      attemptCount: Number(row.attempt_count),
+      maxAttempts: Number(row.max_attempts),
+      nextAttemptAt: Number(row.next_attempt_at),
+      lastStatusCode: row.last_status_code !== null ? Number(row.last_status_code) : null,
+      lastDurationMs: row.last_duration_ms !== null ? Number(row.last_duration_ms) : null,
+      lastError: row.last_error !== null ? String(row.last_error) : null,
+      createdAt: Number(row.created_at),
+      updatedAt: Number(row.updated_at)
+    };
+  }
+
+  private mapAttempt(row: Record<string, SqlValue>): DeliveryAttempt {
+    return {
+      id: String(row.id),
+      deliveryId: String(row.delivery_id),
+      attemptNumber: Number(row.attempt_number),
+      isReplay: Number(row.is_replay) === 1,
+      requestHeaders: JSON.parse(String(row.request_headers)) as Record<string, string>,
+      requestBody: String(row.request_body),
+      responseStatus: row.response_status !== null ? Number(row.response_status) : null,
+      responseHeaders: JSON.parse(String(row.response_headers)) as Record<string, string>,
+      responseSnippet: row.response_snippet !== null ? String(row.response_snippet) : null,
+      errorReason: row.error_reason !== null ? String(row.error_reason) : null,
+      durationMs: Number(row.duration_ms),
+      attemptedAt: Number(row.attempted_at)
+    };
+  }
+
+  private mapDlqEntry(row: Record<string, SqlValue>): DlqEntry {
+    return {
+      id: String(row.id),
+      deliveryId: String(row.delivery_id),
+      eventId: String(row.event_id),
+      endpointId: String(row.endpoint_id),
+      endpointName: String(row.endpoint_name),
+      endpointUrl: String(row.endpoint_url),
+      topic: String(row.topic),
+      attemptCount: Number(row.attempt_count),
+      lastStatusCode: row.last_status_code !== null ? Number(row.last_status_code) : null,
+      lastError: row.last_error !== null ? String(row.last_error) : null,
+      replayedAt: row.replayed_at !== null ? Number(row.replayed_at) : null,
+      failedAt: Number(row.failed_at)
+    };
+  }
+
+  createEndpoint(input: CreateEndpointInput, nowMs = Date.now()): Endpoint {
+    const id = `ep_${nanoid(12)}`;
+    const secret: EndpointSecret = {
+      id: `sec_${nanoid(8)}`,
+      value: input.secret && input.secret.trim().length > 0 ? input.secret.trim() : generateSecret(),
+      createdAt: nowMs,
+      expiresAt: null
+    };
+    this.db.run(
+      `INSERT INTO endpoints (id, name, url, topic_patterns, secrets, rate_limit_per_sec,
+        timeout_ms, max_attempts, enabled, circuit_state, consecutive_failures,
+        consecutive_successes, circuit_opened_at, created_at, updated_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 'closed', 0, 0, NULL, ?, ?)`,
+      [
+        id,
+        input.name.trim(),
+        input.url.trim(),
+        JSON.stringify(input.topicPatterns),
+        JSON.stringify([secret]),
+        Math.max(1, input.rateLimitPerSec ?? 25),
+        Math.max(250, input.timeoutMs ?? 5000),
+        Math.max(1, Math.min(20, input.maxAttempts ?? 5)),
+        nowMs,
+        nowMs
+      ]
+    );
+    this.persist();
+    return this.getEndpoint(id)!;
+  }
+
+  getEndpoint(id: string): Endpoint | null {
+    const row = this.queryOne('SELECT * FROM endpoints WHERE id = ?', [id]);
+    return row ? this.mapEndpoint(row) : null;
+  }
+
+  getPublicEndpoint(id: string, nowMs = Date.now()): PublicEndpoint | null {
+    const ep = this.getEndpoint(id);
+    return ep ? toPublicEndpoint(ep, nowMs) : null;
+  }
+
+  listEndpoints(nowMs = Date.now()): PublicEndpoint[] {
+    return this.queryAll('SELECT * FROM endpoints ORDER BY created_at DESC').map((r) =>
+      toPublicEndpoint(this.mapEndpoint(r), nowMs)
+    );
+  }
+
+  listMatchingEndpoints(topic: string): Endpoint[] {
+    return this.queryAll('SELECT * FROM endpoints WHERE enabled = 1')
+      .map((r) => this.mapEndpoint(r))
+      .filter((ep) => matchesAnyTopicPattern(ep.topicPatterns, topic));
+  }
+
+  getEvent(id: string): WebhookEvent | null {
+    const row = this.queryOne('SELECT * FROM events WHERE id = ?', [id]);
+    return row ? this.mapEvent(row) : null;
+  }
+}
+
+export async function createStore(options: StoreOptions = {}): Promise<HookRelayStore> {
+  const SQL = await initSqlJs();
+  const dbPath = options.dbPath ?? null;
+  const db = dbPath && fs.existsSync(dbPath)
+    ? new SQL.Database(fs.readFileSync(dbPath))
+    : new SQL.Database();
+  return new HookRelayStore(db, dbPath);
+}
