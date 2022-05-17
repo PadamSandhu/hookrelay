@@ -250,10 +250,134 @@ export class HookRelayStore {
       .filter((ep) => matchesAnyTopicPattern(ep.topicPatterns, topic));
   }
 
+  rotateEndpointSecret(
+    id: string,
+    gracePeriodMs = 86400000,
+    nextSecretValue?: string,
+    nowMs = Date.now()
+  ): { endpoint: PublicEndpoint; newSecret: string } | null {
+    const ep = this.getEndpoint(id);
+    if (!ep) return null;
+    const newSecret = nextSecretValue && nextSecretValue.trim().length > 0
+      ? nextSecretValue.trim()
+      : generateSecret();
+    const updatedSecrets: EndpointSecret[] = ep.secrets
+      .filter((s) => s.expiresAt === null || s.expiresAt > nowMs)
+      .map((s) => ({ ...s, expiresAt: s.expiresAt ?? nowMs + Math.max(0, gracePeriodMs) }));
+    updatedSecrets.unshift({ id: `sec_${nanoid(8)}`, value: newSecret, createdAt: nowMs, expiresAt: null });
+
+    this.db.run('UPDATE endpoints SET secrets = ?, updated_at = ? WHERE id = ?', [
+      JSON.stringify(updatedSecrets.slice(0, 4)),
+      nowMs,
+      id
+    ]);
+    this.persist();
+    return { endpoint: this.getPublicEndpoint(id, nowMs)!, newSecret };
+  }
+
+  updateEndpointCircuit(id: string, snapshot: CircuitSnapshot, nowMs = Date.now()): void {
+    this.db.run(
+      `UPDATE endpoints SET circuit_state = ?, consecutive_failures = ?, consecutive_successes = ?,
+       circuit_opened_at = ?, updated_at = ? WHERE id = ?`,
+      [snapshot.circuitState, snapshot.consecutiveFailures, snapshot.consecutiveSuccesses, snapshot.circuitOpenedAt, nowMs, id]
+    );
+    this.persist();
+  }
+
+  publishEvent(
+    input: PublishEventInput,
+    nowMs = Date.now()
+  ): { event: WebhookEvent; deduplicated: boolean; deliveries: DeliveryJob[] } {
+    if (input.idempotencyKey) {
+      const existingRow = this.queryOne('SELECT * FROM events WHERE idempotency_key = ?', [input.idempotencyKey]);
+      if (existingRow) {
+        const existingEvent = this.mapEvent(existingRow);
+        const existingDeliveries = this.queryAll(
+          'SELECT * FROM deliveries WHERE event_id = ? ORDER BY created_at ASC',
+          [existingEvent.id]
+        ).map((r) => this.mapDelivery(r));
+        return { event: existingEvent, deduplicated: true, deliveries: existingDeliveries };
+      }
+    }
+
+    const eventId = `evt_${nanoid(12)}`;
+    this.db.run(
+      'INSERT INTO events (id, topic, idempotency_key, payload, headers, created_at) VALUES (?, ?, ?, ?, ?, ?)',
+      [eventId, input.topic, input.idempotencyKey ?? null, JSON.stringify(input.payload), JSON.stringify(input.headers ?? {}), nowMs]
+    );
+
+    const createdDeliveries: DeliveryJob[] = [];
+    for (const ep of this.listMatchingEndpoints(input.topic)) {
+      const deliveryId = `dlv_${nanoid(12)}`;
+      this.db.run(
+        `INSERT INTO deliveries (id, event_id, endpoint_id, topic, status, attempt_count, max_attempts,
+          next_attempt_at, last_status_code, last_duration_ms, last_error, created_at, updated_at)
+         VALUES (?, ?, ?, ?, 'pending', 0, ?, ?, NULL, NULL, NULL, ?, ?)`,
+        [deliveryId, eventId, ep.id, input.topic, ep.maxAttempts, nowMs, nowMs, nowMs]
+      );
+      createdDeliveries.push(this.getDelivery(deliveryId)!);
+    }
+
+    this.persist();
+    return { event: this.getEvent(eventId)!, deduplicated: false, deliveries: createdDeliveries };
+  }
+
   getEvent(id: string): WebhookEvent | null {
     const row = this.queryOne('SELECT * FROM events WHERE id = ?', [id]);
     return row ? this.mapEvent(row) : null;
   }
+
+  getDelivery(id: string): DeliveryJob | null {
+    const row = this.queryOne('SELECT * FROM deliveries WHERE id = ?', [id]);
+    return row ? this.mapDelivery(row) : null;
+  }
+
+  listDeliveries(filter: { endpointId?: string; status?: DeliveryStatus; limit?: number } = {}): DeliveryJob[] {
+    const clauses: string[] = [];
+    const params: SqlValue[] = [];
+    if (filter.endpointId) { clauses.push('endpoint_id = ?'); params.push(filter.endpointId); }
+    if (filter.status) { clauses.push('status = ?'); params.push(filter.status); }
+    const where = clauses.length > 0 ? `WHERE ${clauses.join(' AND ')}` : '';
+    params.push(Math.max(1, Math.min(200, filter.limit ?? 50)));
+    return this.queryAll(`SELECT * FROM deliveries ${where} ORDER BY created_at DESC LIMIT ?`, params)
+      .map((r) => this.mapDelivery(r));
+  }
+
+  listDueDeliveries(nowMs = Date.now(), limit = 25): DeliveryJob[] {
+    return this.queryAll(
+      `SELECT * FROM deliveries WHERE status IN ('pending', 'retrying', 'circuit_skipped')
+       AND next_attempt_at <= ? ORDER BY next_attempt_at ASC LIMIT ?`,
+      [nowMs, limit]
+    ).map((r) => this.mapDelivery(r));
+  }
+
+  listAttempts(deliveryId: string): DeliveryAttempt[] {
+    return this.queryAll(
+      'SELECT * FROM attempts WHERE delivery_id = ? ORDER BY attempt_number ASC',
+      [deliveryId]
+    ).map((r) => this.mapAttempt(r));
+  }
+
+  getDeliveryDetail(id: string, nowMs = Date.now()): DeliveryDetail | null {
+    const delivery = this.getDelivery(id);
+    if (!delivery) return null;
+    const event = this.getEvent(delivery.eventId);
+    const endpoint = this.getPublicEndpoint(delivery.endpointId, nowMs);
+    if (!event || !endpoint) return null;
+    const dlqRows = this.queryAll(
+      `SELECT d.*, e.name AS endpoint_name, e.url AS endpoint_url
+       FROM dlq_entries d JOIN endpoints e ON e.id = d.endpoint_id WHERE d.delivery_id = ?`,
+      [id]
+    );
+    return {
+      delivery,
+      event,
+      endpoint,
+      attempts: this.listAttempts(id),
+      dlqEntry: dlqRows.length > 0 ? this.mapDlqEntry(dlqRows[0]) : null
+    };
+  }
+
 }
 
 export async function createStore(options: StoreOptions = {}): Promise<HookRelayStore> {
