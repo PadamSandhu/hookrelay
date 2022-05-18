@@ -449,6 +449,38 @@ export class HookRelayStore {
     this.persist();
   }
 
+  replayDelivery(deliveryId: string, nowMs = Date.now()): DeliveryJob | null {
+    if (!this.getDelivery(deliveryId)) return null;
+    this.db.run(
+      `UPDATE deliveries SET status = 'pending', attempt_count = 0, next_attempt_at = ?,
+       last_error = NULL, last_status_code = NULL, updated_at = ? WHERE id = ?`,
+      [nowMs, nowMs, deliveryId]
+    );
+    this.db.run('UPDATE dlq_entries SET replayed_at = ? WHERE delivery_id = ?', [nowMs, deliveryId]);
+    this.persist();
+    return this.getDelivery(deliveryId);
+  }
+
+  listDlqEntries(options: { includeReplayed?: boolean; limit?: number } = {}): DlqEntry[] {
+    const where = options.includeReplayed ? '' : 'WHERE d.replayed_at IS NULL';
+    const limit = Math.max(1, Math.min(200, options.limit ?? 100));
+    return this.queryAll(
+      `SELECT d.*, e.name AS endpoint_name, e.url AS endpoint_url
+       FROM dlq_entries d JOIN endpoints e ON e.id = d.endpoint_id ${where}
+       ORDER BY d.failed_at DESC LIMIT ?`,
+      [limit]
+    ).map((r) => this.mapDlqEntry(r));
+  }
+
+  replayDlqBatch(deliveryIds: string[], nowMs = Date.now()): DeliveryJob[] {
+    const replayed: DeliveryJob[] = [];
+    for (const deliveryId of deliveryIds) {
+      const job = this.replayDelivery(deliveryId, nowMs);
+      if (job) replayed.push(job);
+    }
+    return replayed;
+  }
+
 }
 
 export async function createStore(options: StoreOptions = {}): Promise<HookRelayStore> {
