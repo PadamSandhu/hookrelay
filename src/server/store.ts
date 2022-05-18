@@ -378,6 +378,77 @@ export class HookRelayStore {
     };
   }
 
+  recordAttemptOutcome(params: {
+    deliveryId: string;
+    isReplay: boolean;
+    requestHeaders: Record<string, string>;
+    requestBody: string;
+    responseStatus: number | null;
+    responseHeaders: Record<string, string>;
+    responseSnippet: string | null;
+    errorReason: string | null;
+    durationMs: number;
+    nextStatus: DeliveryStatus;
+    nextAttemptCount: number;
+    nextAttemptAt: number;
+    nowMs: number;
+  }): DeliveryAttempt {
+    const prior = Number(
+      this.queryOne('SELECT COUNT(*) AS cnt FROM attempts WHERE delivery_id = ?', [params.deliveryId])?.cnt ?? 0
+    );
+    const attemptId = `att_${nanoid(12)}`;
+
+    this.db.run(
+      `INSERT INTO attempts (id, delivery_id, attempt_number, is_replay, request_headers, request_body,
+        response_status, response_headers, response_snippet, error_reason, duration_ms, attempted_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+      [
+        attemptId, params.deliveryId, prior + 1, params.isReplay ? 1 : 0,
+        JSON.stringify(params.requestHeaders), params.requestBody, params.responseStatus,
+        JSON.stringify(params.responseHeaders), params.responseSnippet, params.errorReason,
+        params.durationMs, params.nowMs
+      ]
+    );
+
+    this.db.run(
+      `UPDATE deliveries SET status = ?, attempt_count = ?, next_attempt_at = ?,
+       last_status_code = ?, last_duration_ms = ?, last_error = ?, updated_at = ? WHERE id = ?`,
+      [
+        params.nextStatus, params.nextAttemptCount, params.nextAttemptAt,
+        params.responseStatus, params.durationMs, params.errorReason, params.nowMs, params.deliveryId
+      ]
+    );
+
+    if (params.nextStatus === 'dlq') {
+      const dlv = this.getDelivery(params.deliveryId)!;
+      const existingDlq = this.queryOne('SELECT id FROM dlq_entries WHERE delivery_id = ?', [params.deliveryId]);
+      if (existingDlq) {
+        this.db.run(
+          'UPDATE dlq_entries SET attempt_count = ?, last_status_code = ?, last_error = ?, replayed_at = NULL, failed_at = ? WHERE delivery_id = ?',
+          [params.nextAttemptCount, params.responseStatus, params.errorReason, params.nowMs, params.deliveryId]
+        );
+      } else {
+        this.db.run(
+          `INSERT INTO dlq_entries (id, delivery_id, event_id, endpoint_id, topic, attempt_count,
+            last_status_code, last_error, replayed_at, failed_at)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+          [`dlq_${nanoid(12)}`, dlv.id, dlv.eventId, dlv.endpointId, dlv.topic, params.nextAttemptCount, params.responseStatus, params.errorReason, params.nowMs]
+        );
+      }
+    }
+
+    this.persist();
+    return this.mapAttempt(this.queryOne('SELECT * FROM attempts WHERE id = ?', [attemptId])!);
+  }
+
+  markDeliveryCircuitSkipped(deliveryId: string, nextAttemptAt: number, nowMs = Date.now()): void {
+    this.db.run(
+      "UPDATE deliveries SET status = 'circuit_skipped', next_attempt_at = ?, last_error = ?, updated_at = ? WHERE id = ?",
+      [nextAttemptAt, 'circuit breaker open', nowMs, deliveryId]
+    );
+    this.persist();
+  }
+
 }
 
 export async function createStore(options: StoreOptions = {}): Promise<HookRelayStore> {
