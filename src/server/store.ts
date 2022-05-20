@@ -88,9 +88,7 @@ export class HookRelayStore {
     if (!this.dbPath) return;
     const dir = path.dirname(this.dbPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    const tmpPath = `${this.dbPath}.tmp`;
-    fs.writeFileSync(tmpPath, Buffer.from(this.db.export()));
-    fs.renameSync(tmpPath, this.dbPath);
+    fs.writeFileSync(this.dbPath, Buffer.from(this.db.export()));
   }
 
   close(): void {
@@ -481,6 +479,41 @@ export class HookRelayStore {
     return replayed;
   }
 
+  getMetricsOverview(nowMs = Date.now()): MetricsOverview {
+    const count = (sql: string, params: SqlValue[] = []) =>
+      Number(this.queryOne(sql, params)?.cnt ?? 0);
+    const totalEvents = count('SELECT COUNT(*) AS cnt FROM events');
+    const totalDeliveries = count('SELECT COUNT(*) AS cnt FROM deliveries');
+    const deliveredCount = count("SELECT COUNT(*) AS cnt FROM deliveries WHERE status = 'delivered'");
+    const pendingCount = count("SELECT COUNT(*) AS cnt FROM deliveries WHERE status IN ('pending', 'retrying', 'circuit_skipped')");
+    const dlqCount = count('SELECT COUNT(*) AS cnt FROM dlq_entries WHERE replayed_at IS NULL');
+    const terminal = deliveredCount + dlqCount;
+    const successRate = terminal === 0 ? 100 : Math.round((deliveredCount / terminal) * 1000) / 10;
+
+    const durations = this.queryAll('SELECT duration_ms FROM attempts ORDER BY duration_ms ASC').map((r) =>
+      Number(r.duration_ms)
+    );
+    const avgLatencyMs = durations.length === 0 ? 0 : Math.round(durations.reduce((a, b) => a + b, 0) / durations.length);
+    const p95LatencyMs =
+      durations.length === 0
+        ? 0
+        : durations[Math.min(durations.length - 1, Math.max(0, Math.ceil(durations.length * 0.95) - 1))];
+
+    return {
+      totalEvents,
+      totalDeliveries,
+      deliveredCount,
+      pendingCount,
+      dlqCount,
+      successRate,
+      p95LatencyMs,
+      avgLatencyMs,
+      endpointsTotal: count('SELECT COUNT(*) AS cnt FROM endpoints'),
+      circuitsOpen: count("SELECT COUNT(*) AS cnt FROM endpoints WHERE circuit_state = 'open'"),
+      circuitsHalfOpen: count("SELECT COUNT(*) AS cnt FROM endpoints WHERE circuit_state = 'half_open'"),
+      recentThroughputPerMin: count('SELECT COUNT(*) AS cnt FROM attempts WHERE attempted_at >= ?', [nowMs - 60000])
+    };
+  }
 }
 
 export async function createStore(options: StoreOptions = {}): Promise<HookRelayStore> {
