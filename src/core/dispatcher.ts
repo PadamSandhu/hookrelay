@@ -192,8 +192,7 @@ export class DeliveryDispatcher {
       [HEADER_DELIVERY_ID]: delivery.id,
       [HEADER_EVENT_ID]: event.id,
       [HEADER_TOPIC]: event.topic,
-      [HEADER_ATTEMPT]: String(priorAttempts + 1),
-      'x-hookrelay-gateway': '1'
+      [HEADER_ATTEMPT]: String(priorAttempts + 1)
     };
     if (isReplay) requestHeaders[HEADER_REPLAY] = 'true';
 
