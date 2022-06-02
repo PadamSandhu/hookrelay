@@ -114,4 +114,133 @@ dispatcherSuite(
   }
 );
 
+dispatcherSuite(
+  'promotes permanent 500 failure to DLQ and recovers on manual replay',
+  async () => {
+    const store = await createStore();
+    let mode: 'fail' | 'ok' = 'fail';
+
+    const receiver = await startReceiver((_req, _body, res) => {
+      if (mode === 'fail') {
+        res.statusCode = 500;
+        res.end('internal failure');
+        return;
+      }
+      res.statusCode = 200;
+      res.end('{"replayed":true}');
+    });
+
+    try {
+      let clockMs = Date.now();
+      store.createEndpoint(
+        {
+          name: 'Cobalt Ledger Hook',
+          url: receiver.url,
+          topicPatterns: ['payout.#'],
+          maxAttempts: 2
+        },
+        clockMs
+      );
+
+      const pub = store.publishEvent(
+        {
+          topic: 'payout.settled',
+          payload: { payoutId: 'po_8841', amountCents: 91200 }
+        },
+        clockMs
+      );
+      const deliveryId = pub.deliveries[0].id;
+
+      const dispatcher = new DeliveryDispatcher(store, {
+        backoff: { baseMs: 10, jitterRatio: 0 },
+        now: () => clockMs
+      });
+
+      await dispatcher.drainDue(10);
+      clockMs += 50;
+      const second = await dispatcher.drainDue(10);
+      assert.strictEqual(second.dlq, 1);
+
+      const dlqEntries = store.listDlqEntries();
+      assert.strictEqual(dlqEntries.length, 1);
+      assert.strictEqual(dlqEntries[0].deliveryId, deliveryId);
+
+      mode = 'ok';
+      clockMs += 2000;
+      const reset = store.replayDelivery(deliveryId, clockMs)!;
+      assert.strictEqual(reset.status, 'pending');
+      assert.strictEqual(reset.attemptCount, 0);
+
+      const afterReplay = await dispatcher.drainDue(10);
+      assert.strictEqual(afterReplay.delivered, 1);
+      assert.strictEqual(store.listDlqEntries().length, 0);
+
+      const detail = store.getDeliveryDetail(deliveryId, clockMs)!;
+      assert.strictEqual(detail.attempts.length, 3);
+      assert.strictEqual(detail.attempts[2].isReplay, true);
+      assert.strictEqual(detail.attempts[2].responseStatus, 200);
+    } finally {
+      await receiver.close();
+      store.close();
+    }
+  }
+);
+
+dispatcherSuite(
+  'opens circuit breaker on consecutive 502s and recovers after cooldown probe',
+  async () => {
+    const store = await createStore();
+    let healthy = false;
+    let receivedCount = 0;
+
+    const receiver = await startReceiver((_req, _body, res) => {
+      receivedCount += 1;
+      res.statusCode = healthy ? 200 : 502;
+      res.end(healthy ? 'ok' : 'bad gateway');
+    });
+
+    try {
+      let clockMs = Date.now();
+      const ep = store.createEndpoint(
+        {
+          name: 'Harborpay Webhook Sink',
+          url: receiver.url,
+          topicPatterns: ['order.*'],
+          maxAttempts: 5
+        },
+        clockMs
+      );
+
+      const dispatcher = new DeliveryDispatcher(store, {
+        backoff: { baseMs: 10, jitterRatio: 0 },
+        circuit: { failureThreshold: 2, successThreshold: 1, cooldownMs: 5000 },
+        now: () => clockMs
+      });
+
+      const e1 = store.publishEvent({ topic: 'order.created', payload: { seq: 1 } }, clockMs);
+      const e2 = store.publishEvent({ topic: 'order.created', payload: { seq: 2 } }, clockMs);
+      const e3 = store.publishEvent({ topic: 'order.created', payload: { seq: 3 } }, clockMs);
+
+      await dispatcher.processDelivery(e1.deliveries[0]);
+      await dispatcher.processDelivery(e2.deliveries[0]);
+      assert.strictEqual(store.getEndpoint(ep.id)?.circuitState, 'open');
+
+      const skipped = await dispatcher.processDelivery(e3.deliveries[0]);
+      assert.strictEqual(skipped.outcome, 'circuit_skipped');
+      assert.strictEqual(receivedCount, 2);
+
+      healthy = true;
+      clockMs += 6000;
+      const probed = await dispatcher.processDelivery(
+        store.getDelivery(e3.deliveries[0].id)!
+      );
+      assert.strictEqual(probed.outcome, 'delivered');
+      assert.strictEqual(store.getEndpoint(ep.id)?.circuitState, 'closed');
+    } finally {
+      await receiver.close();
+      store.close();
+    }
+  }
+);
+
 dispatcherSuite.run();
