@@ -1,0 +1,83 @@
+import * as trpc from '@trpc/server';
+import { TRPCError } from '@trpc/server';
+import superjson from 'superjson';
+import { z } from 'zod';
+import { computeAttemptDiff } from '../core/diff';
+import { DeliveryDispatcher } from '../core/dispatcher';
+import { isValidTopic, isValidTopicPattern } from '../core/topic-matcher';
+import { HookRelayStore } from './store';
+
+export interface TrpcContext {
+  store: HookRelayStore;
+  dispatcher: DeliveryDispatcher;
+}
+
+const deliveryStatusSchema = z.enum(['pending', 'retrying', 'delivered', 'dlq', 'circuit_skipped']);
+
+export const appRouter = trpc
+  .router<TrpcContext>()
+  .transformer(superjson)
+  .query('endpoints.list', {
+    resolve: ({ ctx }) => ctx.store.listEndpoints()
+  })
+  .query('endpoints.byId', {
+    input: z.object({ id: z.string().min(1) }),
+    resolve({ ctx, input }) {
+      const endpoint = ctx.store.getPublicEndpoint(input.id);
+      if (!endpoint) throw new TRPCError({ code: 'NOT_FOUND', message: 'Endpoint not found' });
+      return { endpoint, deliveries: ctx.store.listDeliveries({ endpointId: input.id, limit: 50 }) };
+    }
+  })
+  .mutation('endpoints.create', {
+    input: z.object({
+      name: z.string().min(1).max(120),
+      url: z.string().url(),
+      topicPatterns: z.array(z.string().min(1)).min(1).refine(
+        (arr) => arr.every((p) => isValidTopicPattern(p.replace(/^!/, ''))),
+        { message: 'Invalid topic pattern' }
+      ),
+      secret: z.string().min(8).optional(),
+      rateLimitPerSec: z.number().int().min(1).max(500).optional(),
+      timeoutMs: z.number().int().min(250).max(30000).optional(),
+      maxAttempts: z.number().int().min(1).max(20).optional()
+    }),
+    resolve({ ctx, input }) {
+      const created = ctx.store.createEndpoint(input);
+      return { endpoint: ctx.store.getPublicEndpoint(created.id)!, secret: created.secrets[0].value };
+    }
+  })
+  .mutation('endpoints.rotateSecret', {
+    input: z.object({
+      id: z.string().min(1),
+      gracePeriodSec: z.number().int().min(0).max(604800).optional(),
+      nextSecret: z.string().min(8).optional()
+    }),
+    resolve({ ctx, input }) {
+      const result = ctx.store.rotateEndpointSecret(input.id, (input.gracePeriodSec ?? 86400) * 1000, input.nextSecret);
+      if (!result) throw new TRPCError({ code: 'NOT_FOUND', message: 'Endpoint not found' });
+      return result;
+    }
+  })
+  .mutation('events.publish', {
+    input: z.object({
+      topic: z.string().min(1).refine(isValidTopic, { message: 'Topic must contain dot-separated literal segments' }),
+      payload: z.record(z.unknown()),
+      idempotencyKey: z.string().min(1).max(128).optional(),
+      headers: z.record(z.string()).optional(),
+      dispatchNow: z.boolean().optional()
+    }),
+    async resolve({ ctx, input }) {
+      const published = ctx.store.publishEvent({
+        topic: input.topic,
+        payload: input.payload,
+        idempotencyKey: input.idempotencyKey,
+        headers: input.headers
+      });
+      if (input.dispatchNow && !published.deduplicated) {
+        await ctx.dispatcher.drainDue(published.deliveries.length + 5);
+      }
+      return published;
+    }
+  })
+
+export type AppRouter = typeof appRouter;
