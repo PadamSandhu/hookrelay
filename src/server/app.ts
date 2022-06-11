@@ -1,10 +1,13 @@
 import crypto from 'crypto';
+import { URL } from 'url';
 import Fastify, { FastifyInstance } from 'fastify';
+import { resolveHTTPResponse } from '@trpc/server';
 import { z } from 'zod';
 import { DeliveryDispatcher } from '../core/dispatcher';
 import { verifyWebhookSignature } from '../core/signing';
 import { isValidTopic } from '../core/topic-matcher';
 import { HookRelayStore } from './store';
+import { appRouter } from './trpc';
 
 export interface CreateAppOptions {
   store: HookRelayStore;
@@ -78,7 +81,7 @@ export function createApp(options: CreateAppOptions): { app: FastifyInstance; di
       idempotencyKey: parsed.data.idempotencyKey,
       headers: parsed.data.headers
     });
-    if (parsed.data.dispatchNow && !result.deduplicated) {
+    if (parsed.data.dispatchNow) {
       await dispatcher.drainDue(result.deliveries.length + 5);
     }
     return reply.code(result.deduplicated ? 200 : 202).send(result);
@@ -91,6 +94,32 @@ export function createApp(options: CreateAppOptions): { app: FastifyInstance; di
     }
     return reply.code(200).send(verifyWebhookSignature(parsed.data));
   });
+
+  app.register(
+    async (scope) => {
+      scope.addContentTypeParser('application/json', { parseAs: 'string' }, (_req, body, done) => done(null, body));
+      scope.all('/:path', async (req, reply) => {
+        const path = (req.params as { path: string }).path;
+        const urlObj = new URL(req.url, 'http://localhost');
+        const normalizedHeaders: Record<string, string | string[]> = {};
+        for (const [k, v] of Object.entries(req.headers)) {
+          if (v !== undefined) normalizedHeaders[k] = v;
+        }
+        const httpResponse = await resolveHTTPResponse({
+          router: appRouter,
+          createContext: async () => ({ store, dispatcher }),
+          path,
+          req: { method: req.method, headers: normalizedHeaders, query: urlObj.searchParams, body: req.body ?? 'null' }
+        });
+        reply.code(httpResponse.status);
+        for (const [key, value] of Object.entries(httpResponse.headers ?? {})) {
+          if (value !== undefined) reply.header(key, value);
+        }
+        return reply.send(httpResponse.body);
+      });
+    },
+    { prefix: '/api/trpc' }
+  );
 
   return { app, dispatcher };
 }
