@@ -73,7 +73,7 @@ export const appRouter = trpc
         idempotencyKey: input.idempotencyKey,
         headers: input.headers
       });
-      if (input.dispatchNow && !published.deduplicated) {
+      if (!published.deduplicated) {
         await ctx.dispatcher.drainDue(published.deliveries.length + 5);
       }
       return published;
@@ -118,5 +118,22 @@ export const appRouter = trpc
       return ctx.store.getDelivery(input.id)!;
     }
   })
+  .query('dlq.list', {
+    input: z.object({ includeReplayed: z.boolean().optional(), limit: z.number().int().min(1).max(200).optional() }).optional(),
+    resolve: ({ ctx, input }) => ctx.store.listDlqEntries(input ?? {})
+  })
+  .mutation('dlq.replayBatch', {
+    input: z.object({ deliveryIds: z.array(z.string().min(1)).min(1).max(100), immediate: z.boolean().optional() }),
+    async resolve({ ctx, input }) {
+      const jobs = ctx.store.replayDlqBatch(input.deliveryIds);
+      if (input.immediate) {
+        for (const job of jobs) await ctx.dispatcher.processDelivery(job);
+      }
+      return { replayedCount: jobs.length, deliveries: jobs.map((j) => ctx.store.getDelivery(j.id) ?? j) };
+    }
+  })
+  .query('metrics.overview', {
+    resolve: ({ ctx }) => ctx.store.getMetricsOverview()
+  });
 
 export type AppRouter = typeof appRouter;
