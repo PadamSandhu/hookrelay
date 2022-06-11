@@ -79,5 +79,44 @@ export const appRouter = trpc
       return published;
     }
   })
+  .query('deliveries.list', {
+    input: z.object({
+      endpointId: z.string().optional(),
+      status: deliveryStatusSchema.optional(),
+      limit: z.number().int().min(1).max(200).optional()
+    }).optional(),
+    resolve: ({ ctx, input }) => ctx.store.listDeliveries(input ?? {})
+  })
+  .query('deliveries.byId', {
+    input: z.object({ id: z.string().min(1) }),
+    resolve({ ctx, input }) {
+      const detail = ctx.store.getDeliveryDetail(input.id);
+      if (!detail) throw new TRPCError({ code: 'NOT_FOUND', message: 'Delivery not found' });
+      return detail;
+    }
+  })
+  .query('deliveries.diff', {
+    input: z.object({
+      deliveryId: z.string().min(1),
+      baseAttemptId: z.string().optional(),
+      compareAttemptId: z.string().optional()
+    }),
+    resolve({ ctx, input }) {
+      const attempts = ctx.store.listAttempts(input.deliveryId);
+      if (attempts.length === 0) throw new TRPCError({ code: 'NOT_FOUND', message: 'No attempts recorded for delivery' });
+      const base = (input.baseAttemptId ? attempts.find((a) => a.id === input.baseAttemptId) : attempts[0]) ?? attempts[0];
+      const compare = (input.compareAttemptId ? attempts.find((a) => a.id === input.compareAttemptId) : attempts[attempts.length - 1]) ?? attempts[attempts.length - 1];
+      return computeAttemptDiff(input.deliveryId, base, compare);
+    }
+  })
+  .mutation('deliveries.replay', {
+    input: z.object({ id: z.string().min(1), immediate: z.boolean().optional() }),
+    async resolve({ ctx, input }) {
+      const job = ctx.store.replayDelivery(input.id);
+      if (!job) throw new TRPCError({ code: 'NOT_FOUND', message: 'Delivery not found' });
+      if (input.immediate) await ctx.dispatcher.processDelivery(job);
+      return ctx.store.getDelivery(input.id)!;
+    }
+  })
 
 export type AppRouter = typeof appRouter;
