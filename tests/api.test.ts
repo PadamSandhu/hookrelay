@@ -195,6 +195,14 @@ api('exposes full tRPC v9 lifecycle including rotation, diff, and DLQ batch repl
     assert.strictEqual(overview.deliveredCount, 1);
     assert.strictEqual(overview.dlqCount, 0);
 
+    const epById = await client.query('endpoints.byId', { id: created.endpoint.id });
+    assert.strictEqual(epById.deliveries.length, 1);
+
+    const singleReplay = await client.mutation('deliveries.replay', {
+      id: deliveryId,
+      immediate: true
+    });
+    assert.strictEqual(singleReplay.status, 'delivered');
   } finally {
     await app.close();
     await new Promise<void>((resolve) => receiver.close(() => resolve()));
