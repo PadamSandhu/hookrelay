@@ -1,0 +1,61 @@
+:root {
+  --bg: #f6f7f9;
+  --surface: #ffffff;
+  --surface-muted: #f0f2f5;
+  --ink: #111827;
+  --ink-muted: #4b5563;
+  --border: #dfe3ea;
+  --nav-bg: #0f172a;
+  --nav-ink: #f8fafc;
+  --accent: #0f766e;
+  --accent-hover: #0d9488;
+  --ok-bg: #dcfce7;
+  --ok-ink: #166534;
+  --warn-bg: #fef3c7;
+  --warn-ink: #92400e;
+  --err-bg: #fee2e2;
+  --err-ink: #991b1b;
+  --info-bg: #e0f2fe;
+  --info-ink: #075985;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+* { box-sizing: border-box; }
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+}
+a { color: var(--accent); text-decoration: none; }
+a:hover { text-decoration: underline; }
+.hr-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.hr-nav {
+  background: var(--nav-bg);
+  color: var(--nav-ink);
+  border-bottom: 1px solid #1e293b;
+  padding: 0 24px;
+  height: 54px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+.hr-nav-left, .hr-nav-links { display: flex; align-items: center; gap: 18px; }
+.hr-brand { font-family: var(--mono); font-weight: 700; font-size: 16px; color: #fff; }
+.hr-nav-link { color: #cbd5e1; font-size: 13px; font-weight: 500; padding: 6px 10px; border-radius: 6px; }
+.hr-nav-link.active, .hr-nav-link:hover { color: #fff; background: #1e293b; text-decoration: none; }
+.hr-badge-live {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: #5eead4;
+  background: rgba(20, 184, 166, 0.14);
+  border: 1px solid rgba(94, 234, 212, 0.3);
+  padding: 3px 9px;
+  border-radius: 999px;
+}
+.hr-main { width: 100%; max-width: 1200px; margin: 0 auto; padding: 24px; flex: 1; }
+.hr-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; margin-bottom: 20px; }
+.hr-title { margin: 0; font-size: 22px; font-weight: 600; }
+.hr-subtitle { margin: 4px 0 0; color: var(--ink-muted); font-size: 13px; }
