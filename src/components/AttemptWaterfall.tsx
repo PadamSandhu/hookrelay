@@ -48,6 +48,13 @@ export function AttemptWaterfall({
                 <div className="hr-bar-track"><div className="hr-bar-fill" style={{ width: `${widthPct}%` }} /></div>
                 {attempt.errorReason ? <div className="hr-mono" style={{ color: '#991b1b' }}>error: {attempt.errorReason}</div> : null}
                 {attempt.responseSnippet ? <div className="hr-mono" style={{ color: '#334155', marginTop: 4 }}>body: {attempt.responseSnippet}</div> : null}
+                {onSelectCompare && idx > 0 ? (
+                  <div style={{ marginTop: 8 }}>
+                    <button type="button" className="hr-btn" onClick={() => onSelectCompare(attempts[0].id, attempt.id)}>
+                      Diff #1 vs #{attempt.attemptNumber}
+                    </button>
+                  </div>
+                ) : null}
               </div>
             );
           })}
