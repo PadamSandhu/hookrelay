@@ -30,3 +30,19 @@ export function CircuitStatusPill({
     </span>
   );
 }
+
+export interface DeliveryStatusPillProps {
+  status: DeliveryStatus;
+}
+
+export function DeliveryStatusPill({
+  status
+}: DeliveryStatusPillProps): React.ReactElement {
+  return (
+    <span
+      className={clsx('hr-pill', `pill-${status}`)}
+    >
+      {status}
+    </span>
+  );
+}
