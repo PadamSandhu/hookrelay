@@ -71,7 +71,7 @@ export function SignatureDebugger({
         <div className="hr-grid-2" style={{ marginBottom: 0 }}>
           <div className="hr-form-row">
             <label className="hr-label" htmlFor="sig-secrets-input">Candidate Secrets (comma or newline separated)</label>
-            <textarea id="sig-secrets-input" className="hr-textarea" value={secretsText} onChange={(e) => setSecretsText(e.target.value)} placeholder="whsec_primary, whsec_rotated" />
+            <textarea id="sig-secrets-input" className="hr-textarea" value={secretsText} onChange={(e) => setSecretsText(e.target.value)} placeholder="whsec_primary, whsec_previous" />
           </div>
           <div className="hr-form-row">
             <label className="hr-label" htmlFor="sig-payload-input">Raw JSON Request Body</label>
