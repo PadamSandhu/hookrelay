@@ -118,11 +118,53 @@ export default function OverviewPage({
       {statusMsg ? <div className="hr-alert hr-alert-ok">{statusMsg}</div> : null}
       {errorMsg ? <div className="hr-alert hr-alert-err">{errorMsg}</div> : null}
 
+      <div className="hr-grid-2" style={{ marginTop: 16 }}>
+        <section className="hr-panel">
+          <div className="hr-panel-header"><h2 className="hr-panel-title">Register Subscriber Endpoint</h2></div>
+          <form onSubmit={handleCreateEndpoint}>
+            <div className="hr-form-row">
+              <label className="hr-label" htmlFor="ep-name">Name</label>
+              <input id="ep-name" className="hr-input" value={epName} onChange={(e) => setEpName(e.target.value)} placeholder="Northstar Billing Ledger" required />
+            </div>
+            <div className="hr-form-row">
+              <label className="hr-label" htmlFor="ep-url">Target URL</label>
+              <input id="ep-url" className="hr-input hr-mono" value={epUrl} onChange={(e) => setEpUrl(e.target.value)} placeholder="https://hooks.northstar-ledger.example/webhooks" required />
+            </div>
+            <div className="hr-form-row">
+              <label className="hr-label" htmlFor="ep-patterns">Topic Patterns (comma separated)</label>
+              <input id="ep-patterns" className="hr-input hr-mono" value={epPatterns} onChange={(e) => setEpPatterns(e.target.value)} required />
+            </div>
+            <button type="submit" className="hr-btn hr-btn-primary">Create Endpoint</button>
+          </form>
+        </section>
+
+        <section className="hr-panel">
+          <div className="hr-panel-header"><h2 className="hr-panel-title">Publish Event</h2></div>
+          <form onSubmit={handlePublishEvent}>
+            <div className="hr-form-row">
+              <label className="hr-label" htmlFor="pub-topic">Topic</label>
+              <input id="pub-topic" className="hr-input hr-mono" value={pubTopic} onChange={(e) => setPubTopic(e.target.value)} required />
+            </div>
+            <div className="hr-form-row">
+              <label className="hr-label" htmlFor="pub-idemp">Idempotency Key (optional)</label>
+              <input id="pub-idemp" className="hr-input hr-mono" value={pubIdempKey} onChange={(e) => setPubIdempKey(e.target.value)} placeholder="idemp_inv_9042" />
+            </div>
+            <div className="hr-form-row">
+              <label className="hr-label" htmlFor="pub-payload">JSON Payload</label>
+              <textarea id="pub-payload" className="hr-textarea" value={pubPayload} onChange={(e) => setPubPayload(e.target.value)} />
+            </div>
+            <button type="submit" className="hr-btn hr-btn-primary">Publish &amp; Dispatch</button>
+          </form>
+        </section>
+      </div>
+
       <section className="hr-panel">
         <div className="hr-panel-header"><h2 className="hr-panel-title">Subscriber Endpoints ({endpoints.length})</h2></div>
         <div className="hr-table-wrap">
           <table className="hr-table">
-            <thead><tr><th>Name</th><th>Target URL</th><th>Topics</th><th>Circuit</th></tr></thead>
+            <thead>
+              <tr><th>Name</th><th>Target URL</th><th>Topics</th><th>Circuit</th><th>Secret</th><th>Rate / Timeout</th></tr>
+            </thead>
             <tbody>
               {endpoints.map((ep) => (
                 <tr key={ep.id}>
@@ -130,12 +172,16 @@ export default function OverviewPage({
                   <td className="hr-mono">{ep.url}</td>
                   <td className="hr-mono">{ep.topicPatterns.join(', ')}</td>
                   <td><CircuitStatusPill state={ep.circuitState} consecutiveFailures={ep.consecutiveFailures} /></td>
+                  <td className="hr-mono">{ep.activeSecretPreview}{ep.rotatedSecretActive ? ' (dual grace)' : ''}</td>
+                  <td className="hr-mono">{ep.rateLimitPerSec}/s · {ep.timeoutMs}ms</td>
                 </tr>
               ))}
+              {endpoints.length === 0 ? <tr><td colSpan={6} className="hr-subtitle">No endpoints registered yet.</td></tr> : null}
             </tbody>
           </table>
         </div>
       </section>
+
     </Layout>
   );
 }
