@@ -172,7 +172,7 @@ export default function OverviewPage({
                   <td className="hr-mono">{ep.url}</td>
                   <td className="hr-mono">{ep.topicPatterns.join(', ')}</td>
                   <td><CircuitStatusPill state={ep.circuitState} consecutiveFailures={ep.consecutiveFailures} /></td>
-                  <td className="hr-mono">{ep.activeSecretPreview}{ep.rotatedSecretActive ? ' (dual grace)' : ''}</td>
+                  <td className="hr-mono">{ep.activeSecretPreview}</td>
                   <td className="hr-mono">{ep.rateLimitPerSec}/s · {ep.timeoutMs}ms</td>
                 </tr>
               ))}
@@ -182,6 +182,32 @@ export default function OverviewPage({
         </div>
       </section>
 
+      <section className="hr-panel">
+        <div className="hr-panel-header">
+          <h2 className="hr-panel-title">Recent Deliveries ({deliveries.length})</h2>
+          <Link href="/dlq"><a className="hr-btn">Inspect DLQ ({metrics.dlqCount})</a></Link>
+        </div>
+        <div className="hr-table-wrap">
+          <table className="hr-table">
+            <thead>
+              <tr><th>Delivery ID</th><th>Topic</th><th>Status</th><th>Attempts</th><th>HTTP</th><th>Latency</th></tr>
+            </thead>
+            <tbody>
+              {deliveries.map((dlv) => (
+                <tr key={dlv.id}>
+                  <td className="hr-mono"><Link href={`/deliveries/${dlv.id}`}><a>{dlv.id}</a></Link></td>
+                  <td className="hr-mono">{dlv.topic}</td>
+                  <td><DeliveryStatusPill status={dlv.status} /></td>
+                  <td className="hr-mono">{dlv.attemptCount}/{dlv.maxAttempts}</td>
+                  <td className="hr-mono">{dlv.lastStatusCode !== null ? dlv.lastStatusCode : '—'}</td>
+                  <td className="hr-mono">{dlv.lastDurationMs !== null ? `${dlv.lastDurationMs} ms` : '—'}</td>
+                </tr>
+              ))}
+              {deliveries.length === 0 ? <tr><td colSpan={6} className="hr-subtitle">No deliveries recorded yet.</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </section>
     </Layout>
   );
 }
