@@ -18,7 +18,7 @@ export default function EndpointDetailPage({
   initialDeliveries = []
 }: EndpointDetailPageProps): React.ReactElement {
   const router = useRouter();
-  const resolvedId = endpointId ?? (typeof router.query.id === 'string' ? router.query.id : '');
+  const resolvedId = endpointId ?? (router && typeof router.query?.id === 'string' ? router.query.id : '');
   const [endpoint, setEndpoint] = useState<PublicEndpoint | null>(initialEndpoint);
   const [deliveries, setDeliveries] = useState<DeliveryJob[]>(initialDeliveries);
   const [graceSec, setGraceSec] = useState('86400');
@@ -67,7 +67,7 @@ export default function EndpointDetailPage({
           <h1 className="hr-title">{endpoint ? endpoint.name : `Endpoint ${resolvedId || ''}`}</h1>
           <p className="hr-subtitle hr-mono">{endpoint?.url ?? 'Loading endpoint...'}</p>
         </div>
-        <Link href="/"><a className="hr-btn">Back to Overview</a></Link>
+        <Link href="/"><a className="hr-btn">Overview</a></Link>
       </div>
 
       {errorMsg ? <div className="hr-alert hr-alert-err">{errorMsg}</div> : null}
@@ -104,6 +104,27 @@ export default function EndpointDetailPage({
             {rotatedSecret ? <div className="hr-alert hr-alert-ok hr-mono">New signing secret (copy now): {rotatedSecret}</div> : null}
           </section>
 
+          <section className="hr-panel">
+            <div className="hr-panel-header"><h2 className="hr-panel-title">Endpoint Deliveries ({deliveries.length})</h2></div>
+            <div className="hr-table-wrap">
+              <table className="hr-table">
+                <thead><tr><th>Delivery ID</th><th>Topic</th><th>Status</th><th>Attempts</th><th>HTTP</th><th>Error</th></tr></thead>
+                <tbody>
+                  {deliveries.map((dlv) => (
+                    <tr key={dlv.id}>
+                      <td className="hr-mono"><Link href={`/deliveries/${dlv.id}`}><a>{dlv.id}</a></Link></td>
+                      <td className="hr-mono">{dlv.topic}</td>
+                      <td><DeliveryStatusPill status={dlv.status} /></td>
+                      <td className="hr-mono">{dlv.attemptCount}/{dlv.maxAttempts}</td>
+                      <td className="hr-mono">{dlv.lastStatusCode !== null ? dlv.lastStatusCode : '—'}</td>
+                      <td className="hr-mono">{dlv.lastError ?? '—'}</td>
+                    </tr>
+                  ))}
+                  {deliveries.length === 0 ? <tr><td colSpan={6} className="hr-subtitle">No deliveries dispatched to this endpoint yet.</td></tr> : null}
+                </tbody>
+              </table>
+            </div>
+          </section>
         </>
       ) : null}
     </Layout>
