@@ -80,7 +80,7 @@ export default function DeliveryInspectorPage({
           <h1 className="hr-title">Delivery {detail?.delivery.id ?? resolvedId ?? ''}</h1>
           <p className="hr-subtitle hr-mono">
             {detail
-              ? `${detail.delivery.topic} · event ${detail.event.id}${detail.event.idempotencyKey ? ` · idempotency=${detail.event.idempotencyKey}` : ''}`
+              ? `${detail.delivery.topic} · event ${detail.event.id}`
               : 'Loading delivery trace...'}
           </p>
         </div>
@@ -105,6 +105,10 @@ export default function DeliveryInspectorPage({
             onSelectCompare={(baseId, compareId) => void handleSelectCompare(baseId, compareId)}
           />
           <PayloadDiffViewer diff={diff} />
+          <SignatureDebugger
+            initialHeader={latestAttempt?.requestHeaders['x-hookrelay-signature'] ?? ''}
+            initialPayload={latestAttempt?.requestBody ?? JSON.stringify({ id: detail.event.id, topic: detail.event.topic, createdAt: detail.event.createdAt, data: detail.event.payload }, null, 2)}
+          />
         </>
       ) : null}
     </Layout>
