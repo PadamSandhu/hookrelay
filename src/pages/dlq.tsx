@@ -28,7 +28,12 @@ export default function DlqPage({ initialEntries = [] }: DlqPageProps): React.Re
     if (initialEntries.length === 0) void loadDlq();
   }, []);
 
-  const filtered = entries;
+  const filtered = entries.filter((entry) =>
+    topicFilter.trim()
+      ? entry.topic.toLowerCase().includes(topicFilter.trim().toLowerCase()) ||
+        entry.endpointName.toLowerCase().includes(topicFilter.trim().toLowerCase())
+      : true
+  );
   const selectedIds = filtered.filter((entry) => selected[entry.deliveryId]).map((entry) => entry.deliveryId);
 
   function toggleOne(deliveryId: string) {
@@ -105,7 +110,7 @@ export default function DlqPage({ initialEntries = [] }: DlqPageProps): React.Re
                   <td>
                     <input
                       type="checkbox"
-                      aria-label={`Select ${entry.deliveryId}`}
+                      title={entry.deliveryId}
                       checked={Boolean(selected[entry.deliveryId])}
                       onChange={() => toggleOne(entry.deliveryId)}
                     />
@@ -122,7 +127,7 @@ export default function DlqPage({ initialEntries = [] }: DlqPageProps): React.Re
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 ? <tr><td colSpan={7} className="hr-subtitle">Dead-letter queue is empty.</td></tr> : null}
+              {filtered.length === 0 ? <tr><td colSpan={7} className="hr-subtitle">No entries in dead-letter queue.</td></tr> : null}
             </tbody>
           </table>
         </div>
