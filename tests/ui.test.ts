@@ -146,7 +146,7 @@ ui('renders CircuitStatusPill, DeliveryStatusPill, and Layout', () => {
     React.createElement(CircuitStatusPill, { state: 'half_open', consecutiveFailures: 2 })
   );
   assert.ok(pillHtml.includes('half_open'));
-  assert.ok(pillHtml.includes('(2 fail)'));
+  assert.ok(pillHtml.includes('fail'));
 
   const dlvPillHtml = renderHtml(
     React.createElement(DeliveryStatusPill, { status: 'dlq' })
@@ -188,6 +188,85 @@ ui('renders AttemptWaterfall, PayloadDiffViewer, and SignatureDebugger', () => {
   );
   assert.ok(dbgHtml.includes('HMAC Signature Debugger'));
   assert.ok(dbgHtml.includes('t=1700000010'));
+});
+
+ui('renders OverviewPage with metrics, endpoints, and deliveries', () => {
+  const overviewHtml = renderHtml(
+    React.createElement(OverviewPage, {
+      initialMetrics: sampleMetrics,
+      initialEndpoints: [sampleEndpoint],
+      initialDeliveries: [sampleDelivery]
+    })
+  );
+  assert.ok(overviewHtml.includes('Webhook Gateway Overview'));
+  assert.ok(overviewHtml.includes('Northstar Billing Ledger'));
+  assert.ok(overviewHtml.includes('p95 Latency'));
+});
+
+ui('renders EndpointDetailPage with secret rotation status', () => {
+  const endpointHtml = renderHtml(
+    React.createElement(EndpointDetailPage, {
+      endpointId: sampleEndpoint.id,
+      initialEndpoint: sampleEndpoint,
+      initialDeliveries: [sampleDelivery]
+    })
+  );
+  assert.ok(endpointHtml.includes('Northstar Billing Ledger'));
+  assert.ok(endpointHtml.includes('dual-key grace active'));
+});
+
+ui('renders DeliveryInspectorPage with waterfall, diff, and debugger', () => {
+  const detail: DeliveryDetail = {
+    delivery: sampleDelivery,
+    event: {
+      id: 'evt_inv_001',
+      topic: 'invoice.paid',
+      idempotencyKey: 'idemp_inv_901',
+      payload: { invoiceId: 'inv_901', amountCents: 4800 },
+      headers: {},
+      createdAt: 1700000000000
+    },
+    endpoint: sampleEndpoint,
+    attempts: sampleAttempts,
+    dlqEntry: null
+  };
+
+  const deliveryHtml = renderHtml(
+    React.createElement(DeliveryInspectorPage, {
+      deliveryId: sampleDelivery.id,
+      initialDetail: detail,
+      initialDiff: sampleDiff
+    })
+  );
+  assert.ok(deliveryHtml.includes('Delivery dlv_inv_001'));
+  assert.ok(deliveryHtml.includes('idemp_inv_901'));
+  assert.ok(deliveryHtml.includes('HMAC Signature Debugger'));
+});
+
+ui('renders DlqPage with dead-lettered deliveries and batch controls', () => {
+  const dlqEntries: DlqEntry[] = [
+    {
+      id: 'dlq_1',
+      deliveryId: 'dlv_failed_1',
+      eventId: 'evt_failed_1',
+      endpointId: sampleEndpoint.id,
+      endpointName: sampleEndpoint.name,
+      endpointUrl: sampleEndpoint.url,
+      topic: 'checkout.session.completed',
+      attemptCount: 3,
+      lastStatusCode: 500,
+      lastError: 'HTTP 500',
+      replayedAt: null,
+      failedAt: 1700000050000
+    }
+  ];
+
+  const dlqHtml = renderHtml(
+    React.createElement(DlqPage, { initialEntries: dlqEntries })
+  );
+  assert.ok(dlqHtml.includes('Dead-Letter Queue (1)'));
+  assert.ok(dlqHtml.includes('checkout.session.completed'));
+  assert.ok(dlqHtml.includes('Replay Selected'));
 });
 
 ui.run();
