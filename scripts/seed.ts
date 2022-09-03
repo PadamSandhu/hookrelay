@@ -89,6 +89,56 @@ async function seed(): Promise<void> {
     });
   }
 
+  const checkoutEvent = store.publishEvent(
+    {
+      topic: 'checkout.session.completed',
+      idempotencyKey: 'idemp_chk_31908',
+      payload: {
+        sessionId: 'chk_31908',
+        orderRef: 'ORD-88219',
+        subtotalCents: 8950,
+        currency: 'CAD'
+      }
+    },
+    now - 300000
+  );
+
+  for (const dlv of checkoutEvent.deliveries) {
+    const rawBody = JSON.stringify({
+      id: checkoutEvent.event.id,
+      topic: checkoutEvent.event.topic,
+      createdAt: checkoutEvent.event.createdAt,
+      data: checkoutEvent.event.payload
+    });
+    const ep = store.getEndpoint(dlv.endpointId)!;
+    for (let attempt = 1; attempt <= checkoutEndpoint.maxAttempts; attempt++) {
+      const ts = now - (300000 - attempt * 25000);
+      const sig = signWebhookPayload(rawBody, ep.secrets, Math.floor(ts / 1000));
+      const isFinal = attempt === checkoutEndpoint.maxAttempts;
+      store.recordAttemptOutcome({
+        deliveryId: dlv.id,
+        isReplay: false,
+        requestHeaders: {
+          'content-type': 'application/json',
+          'x-hookrelay-signature': sig,
+          'x-hookrelay-delivery': dlv.id,
+          'x-hookrelay-event': checkoutEvent.event.id,
+          'x-hookrelay-topic': checkoutEvent.event.topic
+        },
+        requestBody: rawBody,
+        responseStatus: 503,
+        responseHeaders: { 'retry-after': '15' },
+        responseSnippet: '{"error":"downstream warehouse unavailable"}',
+        errorReason: 'HTTP 503',
+        durationMs: 118 + attempt * 19,
+        nextStatus: isFinal ? 'dlq' : 'retrying',
+        nextAttemptCount: attempt,
+        nextAttemptAt: ts + 15000,
+        nowMs: ts
+      });
+    }
+  }
+
   store.close();
   console.log(`Seeded hookrelay database at ${dbPath}`);
 }
