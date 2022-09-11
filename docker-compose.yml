@@ -1,0 +1,28 @@
+version: "3.9"
+
+services:
+  gateway:
+    build: .
+    ports:
+      - "4100:4100"
+    environment:
+      PORT: "4100"
+      HOST: "0.0.0.0"
+      HOOKRELAY_DB_PATH: /data/hookrelay.sqlite
+      HOOKRELAY_API_KEY: hr_live_gateway_key
+    volumes:
+      - hookrelay_data:/data
+    command: ["node", "dist/src/server/index.js"]
+
+  inspector:
+    build: .
+    ports:
+      - "3000:3000"
+    environment:
+      HOOKRELAY_API_ORIGIN: http://gateway:4100
+    depends_on:
+      - gateway
+    command: ["npx", "next", "start", "-p", "3000"]
+
+volumes:
+  hookrelay_data:
