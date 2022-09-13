@@ -35,7 +35,7 @@ async function main(): Promise<void> {
   process.on('SIGINT', shutdown);
   process.on('SIGTERM', shutdown);
 
-  await app.listen(port, host);
+  await app.listen({ port, host });
 }
 
 main().catch((err) => {
