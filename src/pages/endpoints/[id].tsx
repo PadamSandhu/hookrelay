@@ -67,7 +67,7 @@ export default function EndpointDetailPage({
           <h1 className="hr-title">{endpoint ? endpoint.name : `Endpoint ${resolvedId || ''}`}</h1>
           <p className="hr-subtitle hr-mono">{endpoint?.url ?? 'Loading endpoint...'}</p>
         </div>
-        <Link href="/"><a className="hr-btn">Overview</a></Link>
+        <Link href="/"><a className="hr-btn">Back to Overview</a></Link>
       </div>
 
       {errorMsg ? <div className="hr-alert hr-alert-err">{errorMsg}</div> : null}
