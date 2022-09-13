@@ -258,4 +258,34 @@ core('computes canonical payload and header diffs between attempts', () => {
   );
 });
 
+core('rejects malformed signature headers and non-hex digests', () => {
+  const missingT = verifyWebhookSignature({
+    payload: '{}',
+    header: 'v1=abcd',
+    secrets: ['whsec_abc'],
+    nowSec: 1700000000
+  });
+  assert.strictEqual(missingT.valid, false);
+  assert.ok(missingT.reason?.includes('timestamp'));
+
+  const badHex = verifyWebhookSignature({
+    payload: '{}',
+    header: 't=1700000000,v1=zzzz',
+    secrets: ['whsec_abc'],
+    nowSec: 1700000000
+  });
+  assert.strictEqual(badHex.valid, false);
+  assert.strictEqual(badHex.reason, 'signature mismatch');
+});
+
+core('parses HTTP-date Retry-After headers and validates topic patterns', () => {
+  const futureDate = new Date(1700000050000).toUTCString();
+  const delta = parseRetryAfterMs(futureDate, 1700000000000);
+  assert.strictEqual(delta, 50000);
+
+  assert.strictEqual(isValidTopicPattern('invoice.*'), true);
+  assert.strictEqual(isValidTopicPattern('invoice..paid'), false);
+  assert.strictEqual(isValidTopicPattern(''), false);
+});
+
 core.run();
