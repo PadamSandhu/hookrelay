@@ -110,8 +110,8 @@ a:hover { text-decoration: underline; }
 .hr-waterfall { display: flex; flex-direction: column; gap: 10px; }
 .hr-attempt-row { border: 1px solid var(--border); border-radius: 6px; padding: 11px; background: var(--surface-muted); }
 .hr-attempt-top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px; }
-.hr-bar-track { height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 7px 0; }
-.hr-bar-fill { height: 100%; background: var(--accent); }
+.hr-duration-track { height: 6px; background: #e2e8f0; border-radius: 999px; overflow: hidden; margin: 7px 0; }
+.hr-duration-fill { height: 100%; background: var(--accent); }
 .hr-diff-box { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; font-family: var(--mono); font-size: 12px; }
 .hr-diff-line { display: grid; grid-template-columns: 42px 42px 20px 1fr; padding: 2px 8px; white-space: pre-wrap; word-break: break-word; }
 .diff-added { background: #ecfdf5; color: #065f46; }
