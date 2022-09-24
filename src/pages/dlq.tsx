@@ -127,7 +127,7 @@ export default function DlqPage({ initialEntries = [] }: DlqPageProps): React.Re
                   </td>
                 </tr>
               ))}
-              {filtered.length === 0 ? <tr><td colSpan={7} className="hr-subtitle">No entries in dead-letter queue.</td></tr> : null}
+              {filtered.length === 0 ? <tr><td colSpan={7} className="hr-subtitle">Dead-letter queue is empty.</td></tr> : null}
             </tbody>
           </table>
         </div>
