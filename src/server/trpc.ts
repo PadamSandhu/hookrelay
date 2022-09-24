@@ -73,7 +73,7 @@ export const appRouter = trpc
         idempotencyKey: input.idempotencyKey,
         headers: input.headers
       });
-      if (!published.deduplicated) {
+      if (input.dispatchNow && !published.deduplicated) {
         await ctx.dispatcher.drainDue(published.deliveries.length + 5);
       }
       return published;

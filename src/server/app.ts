@@ -81,7 +81,7 @@ export function createApp(options: CreateAppOptions): { app: FastifyInstance; di
       idempotencyKey: parsed.data.idempotencyKey,
       headers: parsed.data.headers
     });
-    if (parsed.data.dispatchNow) {
+    if (parsed.data.dispatchNow && !result.deduplicated) {
       await dispatcher.drainDue(result.deliveries.length + 5);
     }
     return reply.code(result.deduplicated ? 200 : 202).send(result);
