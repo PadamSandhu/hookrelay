@@ -12,6 +12,8 @@ function sortKeysDeep(value: unknown): unknown {
 }
 
 export function formatCanonicalLines(rawBody: string): string[] {
+  const trimmed = rawBody.trim();
+  if (!trimmed) return [''];
   try {
     return JSON.stringify(sortKeysDeep(JSON.parse(trimmed)), null, 2).split('\n');
   } catch {
