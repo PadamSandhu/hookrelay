@@ -17,11 +17,18 @@ async function main(): Promise<void> {
   const dispatcher = new DeliveryDispatcher(store);
   const { app } = createApp({ store, dispatcher, logger: true });
 
+  let draining = false;
   const timer = setInterval(async () => {
+    if (draining) {
+      return;
+    }
+    draining = true;
     try {
       await dispatcher.drainDue(25);
     } catch (err) {
       app.log.error({ err }, 'worker drain failed');
+    } finally {
+      draining = false;
     }
   }, workerIntervalMs);
 
