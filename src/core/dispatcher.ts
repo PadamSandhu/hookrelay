@@ -45,7 +45,7 @@ export interface DispatcherOptions {
   now?: () => number;
 }
 
-const MAX_SNIPPET_BYTES = 4096;
+const MAX_SNIPPET_BYTES = 1024;
 
 export async function defaultHttpSender(params: {
   url: string;
