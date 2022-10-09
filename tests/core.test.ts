@@ -278,6 +278,20 @@ core('rejects malformed signature headers and non-hex digests', () => {
   assert.strictEqual(badHex.reason, 'signature mismatch');
 });
 
+core('re-opens half_open circuit immediately on probe failure', () => {
+  const halfOpen = {
+    circuitState: 'half_open' as CircuitState,
+    consecutiveFailures: 0,
+    consecutiveSuccesses: 1,
+    circuitOpenedAt: 1000
+  };
+  const reopened = recordCircuitOutcome(halfOpen, false, 9500, {
+    failureThreshold: 4
+  });
+  assert.strictEqual(reopened.circuitState, 'open');
+  assert.strictEqual(reopened.circuitOpenedAt, 9500);
+});
+
 core('parses HTTP-date Retry-After headers and validates topic patterns', () => {
   const futureDate = new Date(1700000050000).toUTCString();
   const delta = parseRetryAfterMs(futureDate, 1700000000000);
