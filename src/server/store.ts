@@ -88,7 +88,9 @@ export class HookRelayStore {
     if (!this.dbPath) return;
     const dir = path.dirname(this.dbPath);
     if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
-    fs.writeFileSync(this.dbPath, Buffer.from(this.db.export()));
+    const tmpPath = `${this.dbPath}.tmp`;
+    fs.writeFileSync(tmpPath, Buffer.from(this.db.export()));
+    fs.renameSync(tmpPath, this.dbPath);
   }
 
   close(): void {
