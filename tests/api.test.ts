@@ -210,4 +210,34 @@ api('exposes full tRPC v9 lifecycle including rotation, diff, and DLQ batch repl
   }
 });
 
+api('persists endpoints and events across SQLite file reopen', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'hookrelay-test-'));
+  const dbPath = path.join(tmpDir, 'state.sqlite');
+
+  try {
+    const store1 = await createStore({ dbPath });
+    const ep = store1.createEndpoint({
+      name: 'Harborpay Settlement',
+      url: 'https://hooks.harborpay-settlement.example/events',
+      topicPatterns: ['settlement.*']
+    });
+    store1.publishEvent({
+      topic: 'settlement.completed',
+      idempotencyKey: 'idemp_settle_44',
+      payload: { batchId: 'bat_44', totalCents: 310000 }
+    });
+    store1.close();
+
+    const store2 = await createStore({ dbPath });
+    const loadedEp = store2.getPublicEndpoint(ep.id);
+    assert.ok(loadedEp !== null);
+    assert.strictEqual(loadedEp?.name, 'Harborpay Settlement');
+    const deliveries = store2.listDeliveries({ endpointId: ep.id });
+    assert.strictEqual(deliveries.length, 1);
+    store2.close();
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
+
 api.run();
