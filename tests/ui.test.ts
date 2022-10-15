@@ -27,7 +27,7 @@ import {
 const ui = suite('ui');
 
 function renderHtml(element: React.ReactElement): string {
-  return ReactDOMServer.renderToString(element);
+  return ReactDOMServer.renderToString(element).replace(/<!-- -->/g, '');
 }
 
 const sampleEndpoint: PublicEndpoint = {
@@ -146,7 +146,7 @@ ui('renders CircuitStatusPill, DeliveryStatusPill, and Layout', () => {
     React.createElement(CircuitStatusPill, { state: 'half_open', consecutiveFailures: 2 })
   );
   assert.ok(pillHtml.includes('half_open'));
-  assert.ok(pillHtml.includes('fail'));
+  assert.ok(pillHtml.includes('(2 fail)'));
 
   const dlvPillHtml = renderHtml(
     React.createElement(DeliveryStatusPill, { status: 'dlq' })
@@ -200,7 +200,7 @@ ui('renders OverviewPage with metrics, endpoints, and deliveries', () => {
   );
   assert.ok(overviewHtml.includes('Webhook Gateway Overview'));
   assert.ok(overviewHtml.includes('Northstar Billing Ledger'));
-  assert.ok(overviewHtml.includes('p95 Latency'));
+  assert.ok(overviewHtml.includes('112 ms'));
 });
 
 ui('renders EndpointDetailPage with secret rotation status', () => {
