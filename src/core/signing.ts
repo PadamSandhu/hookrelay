@@ -75,6 +75,7 @@ export function parseSignatureHeader(header: string): { timestampSec: number | n
 }
 
 function safeHexEqual(aHex: string, bHex: string): boolean {
+  if (!/^[0-9a-f]+$/i.test(aHex) || !/^[0-9a-f]+$/i.test(bHex)) return false;
   if (aHex.length !== bHex.length || aHex.length % 2 !== 0) return false;
   const bufA = Buffer.from(aHex, 'hex');
   const bufB = Buffer.from(bHex, 'hex');
