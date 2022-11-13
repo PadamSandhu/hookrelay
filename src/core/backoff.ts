@@ -17,7 +17,7 @@ export function createSeededRng(seed: number): () => number {
 }
 
 export function calculateBackoffDelayMs(attemptNumber: number, options: BackoffOptions = {}): number {
-  const baseMs = options.baseMs ?? 1000;
+  const baseMs = Math.max(1, options.baseMs ?? 1000);
   const maxMs = Math.max(baseMs, options.maxMs ?? 600000);
   const factor = Math.max(1, options.factor ?? 2);
   const jitterRatio = Math.min(1, Math.max(0, options.jitterRatio ?? 0.25));
