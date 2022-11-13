@@ -20,6 +20,9 @@ export function matchTopicPattern(pattern: string, topic: string): boolean {
   }
   const pParts = pattern.split('.');
   const tParts = topic.split('.');
+  if (pParts.some((s) => s.length === 0) || tParts.some((s) => s.length === 0)) {
+    return false;
+  }
 
   const pLen = pParts.length;
   const tLen = tParts.length;
