@@ -30,3 +30,12 @@ npm run dev:web
 npm run typecheck
 npm test
 ```
+
+## Environment Variables
+
+- `PORT` (default `4100`)
+- `HOST` (default `0.0.0.0`)
+- `HOOKRELAY_DB_PATH` (default `./hookrelay.sqlite`)
+- `HOOKRELAY_API_KEY` (default `hr_live_gateway_key`)
+- `HOOKRELAY_WORKER_INTERVAL_MS` (default `1500`)
+- `HOOKRELAY_API_ORIGIN` (default `http://127.0.0.1:4100`)
