@@ -31,7 +31,7 @@ export function evaluateCircuitAccess(
   config: CircuitConfig = {}
 ): { allowed: boolean; next: CircuitSnapshot } {
   const cooldownMs = config.cooldownMs ?? DEFAULT_COOLDOWN_MS;
-  if (snapshot.circuitState === 'closed' || snapshot.circuitState === 'half_open') return { allowed: true, next: snapshot };
+  if (snapshot.circuitState !== 'open') return { allowed: true, next: snapshot };
   const openedAt = snapshot.circuitOpenedAt ?? nowMs;
   if (nowMs - openedAt >= cooldownMs) {
     return {
