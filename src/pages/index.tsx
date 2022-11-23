@@ -172,7 +172,7 @@ export default function OverviewPage({
                   <td className="hr-mono">{ep.url}</td>
                   <td className="hr-mono">{ep.topicPatterns.join(', ')}</td>
                   <td><CircuitStatusPill state={ep.circuitState} consecutiveFailures={ep.consecutiveFailures} /></td>
-                  <td className="hr-mono">{ep.activeSecretPreview}</td>
+                  <td className="hr-mono">{ep.activeSecretPreview}{ep.rotatedSecretActive ? ' (dual grace)' : ''}</td>
                   <td className="hr-mono">{ep.rateLimitPerSec}/s · {ep.timeoutMs}ms</td>
                 </tr>
               ))}
