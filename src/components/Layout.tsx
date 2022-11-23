@@ -18,7 +18,7 @@ export function Layout({
           <Link href="/">
             <a className="hr-brand">hookrelay</a>
           </Link>
-          <nav className="hr-nav-links">
+          <nav className="hr-nav-links" aria-label="Primary">
             <Link href="/">
               <a className={clsx('hr-nav-link', activeNav === 'overview' && 'active')}>
                 Overview

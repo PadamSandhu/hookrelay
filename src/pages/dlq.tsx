@@ -110,7 +110,7 @@ export default function DlqPage({ initialEntries = [] }: DlqPageProps): React.Re
                   <td>
                     <input
                       type="checkbox"
-                      title={entry.deliveryId}
+                      aria-label={`Select ${entry.deliveryId}`}
                       checked={Boolean(selected[entry.deliveryId])}
                       onChange={() => toggleOne(entry.deliveryId)}
                     />
