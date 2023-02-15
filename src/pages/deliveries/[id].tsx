@@ -80,7 +80,7 @@ export default function DeliveryInspectorPage({
           <h1 className="hr-title">Delivery {detail?.delivery.id ?? resolvedId ?? ''}</h1>
           <p className="hr-subtitle hr-mono">
             {detail
-              ? `${detail.delivery.topic} · event ${detail.event.id}`
+              ? `${detail.delivery.topic} · event ${detail.event.id}${detail.event.idempotencyKey ? ` · idempotency=${detail.event.idempotencyKey}` : ''}`
               : 'Loading delivery trace...'}
           </p>
         </div>
