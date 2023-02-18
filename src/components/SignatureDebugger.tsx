@@ -71,14 +71,20 @@ export function SignatureDebugger({
         <div className="hr-grid-2" style={{ marginBottom: 0 }}>
           <div className="hr-form-row">
             <label className="hr-label" htmlFor="sig-secrets-input">Candidate Secrets (comma or newline separated)</label>
-            <textarea id="sig-secrets-input" className="hr-textarea" value={secretsText} onChange={(e) => setSecretsText(e.target.value)} placeholder="whsec_primary, whsec_previous" />
+            <textarea id="sig-secrets-input" className="hr-textarea" value={secretsText} onChange={(e) => setSecretsText(e.target.value)} placeholder="whsec_primary, whsec_rotated" />
           </div>
           <div className="hr-form-row">
             <label className="hr-label" htmlFor="sig-payload-input">Raw JSON Request Body</label>
             <textarea id="sig-payload-input" className="hr-textarea" value={payload} onChange={(e) => setPayload(e.target.value)} placeholder='{"id":"evt_123","topic":"invoice.paid","data":{}}' />
           </div>
         </div>
-        <button type="submit" className="hr-btn hr-btn-primary" disabled={verifying}>{verifying ? 'Verifying...' : 'Verify Signature'}</button>
+        <div style={{ display: 'flex', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap' }}>
+          <div style={{ width: 160 }}>
+            <label className="hr-label" htmlFor="sig-tolerance-input">Replay Window (sec)</label>
+            <input id="sig-tolerance-input" className="hr-input hr-mono" value={toleranceSec} onChange={(e) => setToleranceSec(e.target.value)} />
+          </div>
+          <button type="submit" className="hr-btn hr-btn-primary" disabled={verifying}>{verifying ? 'Verifying...' : 'Verify Signature'}</button>
+        </div>
       </form>
       {error ? <div className="hr-alert hr-alert-err">{error}</div> : null}
       {result ? (
