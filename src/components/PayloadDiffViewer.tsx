@@ -34,7 +34,7 @@ export function PayloadDiffViewer({ diff }: PayloadDiffViewerProps): React.React
               <tr key={item.key}>
                 <td className="hr-mono">{item.key}</td>
                 <td>
-                  <span className={clsx('hr-pill', item.kind === 'same' ? 'pill-delivered' : item.kind === 'changed' ? 'pill-retrying' : item.kind === 'added' ? 'pill-delivered' : 'pill-dlq')}>
+                  <span className={clsx('hr-pill', item.kind === 'same' ? 'pill-closed' : item.kind === 'changed' ? 'pill-retrying' : item.kind === 'added' ? 'pill-delivered' : 'pill-dlq')}>
                     {item.kind}
                   </span>
                 </td>
