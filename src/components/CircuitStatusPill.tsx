@@ -41,6 +41,7 @@ export function DeliveryStatusPill({
   return (
     <span
       className={clsx('hr-pill', `pill-${status}`)}
+      data-testid="delivery-status-pill"
     >
       {status}
     </span>
