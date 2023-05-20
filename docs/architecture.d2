@@ -1,0 +1,37 @@
+grid-columns: 4
+horizontal-gap: 115
+vertical-gap: 95
+
+ingest: "Inbound Event\nPOST /v1/events"
+spacer: "" {
+  style.opacity: 0
+}
+signer: "HMAC-SHA256 Signer\nDual-Secret Rotation"
+ui: "Next.js + tRPC UI\nDiff & Batch Replay"
+retry_q: "Backoff Retry Queue" {
+  shape: queue
+}
+dlq: "Dead-Letter Queue\n(DLQ)" {
+  shape: queue
+  style.stroke: "#f43f5e"
+  style.stroke-width: 2
+}
+target: "Subscriber Webhook\nHTTP POST"
+breaker: "Circuit Open?\n(5x Fail)" {
+  shape: diamond
+}
+
+ingest -> signer: "fan-out"
+signer -> retry_q: "X-HookRelay-Sig"
+target -> retry_q: "408 / 429 / 5xx" {
+  style.stroke-dash: 4
+}
+retry_q -> breaker: "drainDue()"
+breaker -> target: "no (closed / half-open)"
+breaker -> dlq: "yes (30s) / max" {
+  style.stroke: "#f43f5e"
+}
+dlq -> ui: "inspect"
+ui -> retry_q: "batch replay" {
+  style.stroke-dash: 4
+}
